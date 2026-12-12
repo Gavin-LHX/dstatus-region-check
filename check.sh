@@ -29,7 +29,11 @@ trap 'rm -f "$d/check.sh" "$d/core" "$d/bahamut_cookie.txt"; rmdir "$d" 2>/dev/n
 cd "$d"
 curl -q --proto "=https" -fsSL --retry 2 --max-time 30 https://raw.githubusercontent.com/TragicLife/RegionRestrictionCheck/f0a9fe25835f368dda3d5b5cbf42376b7af041e7/check.sh -o check.sh
 echo '7db994d5a13bb4568a0b503b00bef47117aff93d6bd871c4da5da8b20d1da708  check.sh' | sha256sum -c - >/dev/null
-sed '/^function Start()/,$d' check.sh >core
+# Normalize failure labels before upstream's per-group output filter.
+sed -e '/^function Start()/,$d' \
+    -e '/^function MediaUnlockTest_SlingTV()/,/^}/s/Rakuten TV JP:/Sling TV:/g' \
+    -e '/^function MediaUnlockTest_EPIX()/,/^}/s/Epix:/MGM+:/g' \
+    -e '/^function MediaUnlockTest_YouTube_CDN()/,/^}/s/YouTube Region:/YouTube CDN:/g' check.sh >core
 if [[ ${ATLAS_SMALL:-0} == 1 ]]; then
 awk '{print} /^[[:space:]]*run_check .*&[[:space:]]*$/ { if (++n%3==0) print "    wait" } /^    \)/ {n=0}' core >limited
 mv limited core
@@ -39,7 +43,9 @@ source ./core -E >/dev/null 2>&1
 ok=0
 for f in 4 6; do
  if [[ $f = 4 ]]; then ip=$local_ipv4; else ip=$local_ipv6; fi
- [[ -n "$ip" ]] || continue
+ if [[ -z "$ip" ]]; then
+  curl -q "-$f" -sS --connect-timeout 4 --max-time 8 -o /dev/null https://www.google.com/generate_204 2>/dev/null || continue
+ fi
  echo "RRCv1 IPv$f"
  for group in $ATLAS_GROUPS; do
    "$group"_UnlockTest "$f" 2>/dev/null | sed -E "s/$(printf "\\033")\\[[0-9;]*m//g" | tr -s "[:blank:]" " " | grep -E "^[[:space:]]*[^*=]+:" | grep -Ev "([0-9]{1,3}\\.){3}[0-9]+|::|([a-fA-F0-9]{1,4}:){3}"
